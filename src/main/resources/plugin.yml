@@ -1,0 +1,13 @@
+name: battleroyal
+main: org.lurix.battleroyal.Battleroyal
+version: 1.0-SNAPSHOT
+api-version: '1.21'
+softdepend: [Citizens, ProtocolLib]
+commands:
+  battle:
+    description: Battle Royale commands
+    usage: /battle <subcommand>
+permissions:
+  battleroyal.admin:
+    description: Admin permissions for Battle Royale
+    default: op
