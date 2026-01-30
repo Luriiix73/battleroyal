@@ -29,6 +29,7 @@ public class Battleroyal extends JavaPlugin {
 
         Bukkit.getPluginManager().registerEvents(lobbyManager, this);
         Bukkit.getPluginManager().registerEvents(gameManager, this);
+        lobbyManager.registerCitizensListener();
 
         lobbyManager.startLobbyBossBar();
     }

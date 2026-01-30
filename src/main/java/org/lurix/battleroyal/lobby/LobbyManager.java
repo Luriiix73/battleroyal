@@ -3,18 +3,18 @@ package org.lurix.battleroyal.lobby;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import net.citizensnpcs.api.CitizensAPI;
-import net.citizensnpcs.api.event.NPCRightClickEvent;
-import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -117,19 +117,29 @@ public class LobbyManager implements Listener {
         if (citizens == null || !citizens.isEnabled()) {
             return;
         }
-        NPC existing = null;
-        int npcId = plugin.getConfig().getInt("lobby.npc.id", -1);
-        if (npcId != -1) {
-            existing = CitizensAPI.getNPCRegistry().getById(npcId);
+        try {
+            Class<?> apiClass = Class.forName("net.citizensnpcs.api.CitizensAPI");
+            Object registry = apiClass.getMethod("getNPCRegistry").invoke(null);
+            int npcId = plugin.getConfig().getInt("lobby.npc.id", -1);
+            if (npcId != -1) {
+                Object existing = registry.getClass().getMethod("getById", int.class).invoke(registry, npcId);
+                if (existing != null) {
+                    existing.getClass().getMethod("destroy").invoke(existing);
+                }
+            }
+            Object npc = registry.getClass()
+                    .getMethod("createNPC", org.bukkit.entity.EntityType.class, String.class)
+                    .invoke(registry, org.bukkit.entity.EntityType.PLAYER, "Battle Royale");
+            Class<?> skinTraitClass = Class.forName("net.citizensnpcs.trait.SkinTrait");
+            Object skinTrait = npc.getClass().getMethod("getOrAddTrait", Class.class).invoke(npc, skinTraitClass);
+            skinTraitClass.getMethod("setSkinName", String.class).invoke(skinTrait, skinName);
+            npc.getClass().getMethod("spawn", Location.class).invoke(npc, location);
+            int newId = (int) npc.getClass().getMethod("getId").invoke(npc);
+            plugin.getConfig().set("lobby.npc.id", newId);
+            plugin.saveConfig();
+        } catch (ReflectiveOperationException ex) {
+            plugin.getLogger().warning("Citizens NPC konnte nicht erstellt werden: " + ex.getMessage());
         }
-        if (existing != null) {
-            existing.destroy();
-        }
-        NPC npc = CitizensAPI.getNPCRegistry().createNPC(org.bukkit.entity.EntityType.PLAYER, "Battle Royale");
-        npc.getOrAddTrait(net.citizensnpcs.trait.SkinTrait.class).setSkinName(skinName);
-        npc.spawn(location);
-        plugin.getConfig().set("lobby.npc.id", npc.getId());
-        plugin.saveConfig();
     }
 
     public boolean isMatchNpc(int npcId) {
@@ -186,18 +196,49 @@ public class LobbyManager implements Listener {
         }
     }
 
-    @EventHandler
-    public void onNpcClick(NPCRightClickEvent event) {
+    public void registerCitizensListener() {
+        Plugin citizens = Bukkit.getPluginManager().getPlugin("Citizens");
+        if (citizens == null || !citizens.isEnabled()) {
+            return;
+        }
+        try {
+            Class<?> eventClass = Class.forName("net.citizensnpcs.api.event.NPCRightClickEvent");
+            Bukkit.getPluginManager().registerEvent(
+                    eventClass.asSubclass(Event.class),
+                    this,
+                    EventPriority.NORMAL,
+                    (listener, event) -> handleNpcClick(event),
+                    plugin
+            );
+        } catch (ClassNotFoundException ex) {
+            plugin.getLogger().warning("Citizens Event nicht gefunden: " + ex.getMessage());
+        }
+    }
+
+    private void handleNpcClick(Event event) {
         if (gameManager == null) {
             return;
         }
-        if (!isMatchNpc(event.getNPC().getId())) {
-            return;
+        try {
+            Object npc = event.getClass().getMethod("getNPC").invoke(event);
+            int npcId = (int) npc.getClass().getMethod("getId").invoke(npc);
+            if (!isMatchNpc(npcId)) {
+                return;
+            }
+            Player player = (Player) event.getClass().getMethod("getClicker").invoke(event);
+            if (!isInLobby(player)) {
+                return;
+            }
+            gameManager.queuePlayer(player);
+        } catch (ReflectiveOperationException ex) {
+            plugin.getLogger().warning("Citizens Event konnte nicht verarbeitet werden: " + ex.getMessage());
         }
-        Player player = event.getClicker();
-        if (!isInLobby(player)) {
-            return;
+    }
+
+    @EventHandler
+    public void onPluginEnable(PluginEnableEvent event) {
+        if ("Citizens".equalsIgnoreCase(event.getPlugin().getName())) {
+            registerCitizensListener();
         }
-        gameManager.queuePlayer(player);
     }
 }
